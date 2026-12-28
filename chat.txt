@@ -1,0 +1,124 @@
+RadioPlayer — выжимка проекта
+Что это
+
+Персональный Android-радиоплеер: «Дикая Мята» по умолчанию + ручное добавление станций по URL. Без аналитики, аккаунтов, сбора данных. Минимум разрешений.
+Стек и окружение
+
+    Язык: Kotlin, классические Views (не Compose)
+
+    IDE: Android Studio на Windows
+
+    Тестовое устройство: Nexus 5, Android 6.0 (API 23) — отсюда minSdk = 23
+
+    Плеер: Media3 ExoPlayer 1.5.1
+
+    Пакет: com.example.radioplayer
+
+    Тема: Theme.RadioPlayer → parent Theme.AppCompat.DayNight.NoActionBar
+
+    Разрешения: INTERNET, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PLAYBACK (на Android 13+ понадобится ещё POST_NOTIFICATIONS)
+
+Структура файлов
+text
+
+app/src/main/
+├── AndroidManifest.xml
+├── java/com/example/radioplayer/
+│   ├── MainActivity.kt
+│   ├── RadioService.kt
+│   ├── Station.kt          (data class: name, url, logoResId, metaUrl)
+│   ├── StationStore.kt     (SharedPreferences + JSON)
+│   └── SslUtil.kt          (составной X509TrustManager)
+└── res/
+    ├── drawable/
+    │   ├── bg_image_new_year.jpg
+    │   ├── bg_button.xml           (ripple + shape)
+    │   ├── ic_play.xml / ic_pause.xml / ic_add.xml
+    │   ├── logo_dikaya_myata.png
+    │   └── logo_default.png
+    ├── layout/activity_main.xml
+    ├── raw/root_yr.pem             (сертификат для Android 6)
+    ├── values/themes.xml
+    └── values-night/themes.xml
+
+Реализованные функции
+Функция	Детали
+Воспроизведение	Media3 ExoPlayer, ICY-метаданные через Icy-MetaData: 1
+Фон	Service с startForeground, уведомление с кнопкой «Остановить»
+«Сейчас играет»	ICY + API meta.hostingradio.ru для «Дикой Мяты»
+Обложка	coverImageUrl600 из API; fallback — логотип станции
+Таймер сна	15/30/45/60 мин, CountDownTimer в сервисе, отображается в UI и уведомлении
+Список станций	Spinner, добавление через диалог, сохранение в SharedPreferences
+Автопереключение	При выборе станции в Spinner во время игры — сразу запускается
+Кнопка Play/Pause	Одна ImageButton, меняет иконку ic_play/ic_pause
+Кнопки в строке	LinearLayout horizontal: play (96dp) + add (64dp)
+Буфер	DefaultLoadControl: 25s/40s/2s/7s (min/max/playback/afterRebuffer)
+Retry	DefaultLoadErrorHandlingPolicy(15)
+Ключевые технические решения
+
+    metaUrl в модели Station — для «Дикой Мяты»: https://meta.hostingradio.ru/microit/dikayamyata/native/current.json
+
+    Поток «Дикой Мяты»: http://87.244.47.90:8000/Mint (HTTP, поэтому usesCleartextTraffic="true")
+
+    «Наше Радио»: http://nashe.streamr.ru/nashe-128.mp3
+
+    SSL на Android 6: проблема с Trust anchor not found — решена через SslUtil + res/raw/root_yr.pem (сертификат Root YR из цепочки 2026 года, не старый ISRG Root X1)
+
+    handlePlay сбрасывает lastTitle, lastArtwork, hasApiTitle, currentTitle — чтобы старая обложка не всплывала при переключении
+
+    handleMetadata использует lastArtwork (не null), чтобы обложка не мигала на логотип
+
+    hasApiTitle — ICY не перезаписывает красивое название из API
+
+    currentRemainingMillis — public в companion object, чтобы MainActivity.onResume мог восстановить таймер после разблокировки
+
+    currentStationIndex — public, для автопереключения
+
+Известные проблемы / нюансы
+
+    buildTypes.release — был блок optimization { enable = true; packageScope = setOf("androidx.**", ...) } (AGP 9.x), который ломал release-APK на Android 13 (IllegalAccessError в InitializationProvider). Удалён, вместо него isMinifyEnabled = false
+
+    Иконка приложения — android:icon и android:roundIcon должны быть внутри тега <application>, не после >. Иначе система показывает заглушку
+
+    Release-APK — подписывается вручную через Build → Generate Signed Bundle / APK (без signingConfigs в Gradle)
+
+    Keystore — C:\Users\...\radio-release.jks, не коммитить в GitHub. Пароли — в менеджере паролей
+
+    Буфер: при 50/120/2/10 начинался цикл «играет-молчит» из-за bufferForPlaybackAfterRebufferMs = 10s; остановились на 25/40/2/7
+
+    POST_NOTIFICATIONS на Android 13+ пока не запрашивается — при тестировании на Android 13 может не показаться уведомление, но краша быть не должно
+
+Публикация на GitHub
+
+Коммитить: settings.gradle.kts, build.gradle.kts, gradle.properties, gradlew*, gradle/wrapper/, app/build.gradle.kts, app/src/, app/proguard-rules.pro, .gitignore, README.md
+
+Игнорировать (.gitignore): build/, app/build/, .gradle/, local.properties, *.jks, *.keystore, *.apk, *.aab, .idea/, *.iml
+
+Распространение: APK — в GitHub Releases (переименовывать можно, например RadioPlayer-1.0.0.apk, латиница + версия). versionCode увеличивать перед каждым релизом
+Что осталось / возможные улучшения
+
+    Запрос POST_NOTIFICATIONS на Android 13+ (в MainActivity.onCreate через ActivityResultContracts.RequestPermission)
+
+    versionCode / versionName управление при релизах
+
+    Опционально: GitHub Actions для автосборки по тегу v* (keystore через секреты KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)
+
+    Опционально: hasApiTitle уже есть, но ICY-заголовок может отличаться по формату (- vs —) — при желании нормализовать
+
+    Таймер в уведомлении обновляется каждую секунду через updateNotification — можно оптимизировать до раз в 5 сек
+
+Быстрые команды
+bash
+
+# Debug APK
+./gradlew assembleDebug
+# → app/build/outputs/apk/debug/app-debug.apk
+
+# Release (вручную через студию): Build → Generate Signed Bundle / APK
+# или:
+./gradlew assembleRelease
+# → app/build/outputs/apk/release/app-release-unsigned.apk (подписать apksigner)
+
+Контекст для нового чата
+
+Если продолжаем — можно сразу говорить: «продолжаем RadioPlayer, проект описан в выжимке», и прикладывать нужный файл (RadioService.kt, MainActivity.kt, build.gradle.kts и т.д.). Всё остальное — в этой выжимке.
