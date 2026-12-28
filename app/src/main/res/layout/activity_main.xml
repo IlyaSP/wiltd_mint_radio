@@ -15,76 +15,92 @@
         android:layout_height="match_parent"
         android:background="#80000000" />
 
-    <ScrollView
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
-        <LinearLayout
+        <!-- Верхняя часть: всё, что может прокручиваться -->
+        <ScrollView
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="16dp">
-
-            <Spinner
-                android:id="@+id/stationSpinner"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
+            android:layout_height="0dp"
+            android:layout_weight="1">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center"
-                android:layout_marginTop="16dp">
+                android:orientation="vertical"
+                android:padding="16dp">
 
-                <ImageButton
-                    android:id="@+id/btnPlay"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
-                    android:layout_marginEnd="16dp"
-                    android:src="@drawable/ic_play"
-                    android:background="@drawable/bg_button"
-                    android:contentDescription="Слушать" />
+                <Spinner
+                    android:id="@+id/stationSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
 
-                <ImageButton
-                    android:id="@+id/btnAddStation"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
-                    android:src="@drawable/ic_add"
-                    android:background="@drawable/bg_button"
-                    android:contentDescription="Добавить станцию" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center"
+                    android:layout_marginTop="16dp">
+
+                    <ImageButton
+                        android:id="@+id/btnPlay"
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        android:layout_marginEnd="16dp"
+                        android:src="@drawable/ic_play"
+                        android:background="@drawable/bg_button"
+                        android:contentDescription="Слушать" />
+
+                    <ImageButton
+                        android:id="@+id/btnAddStation"
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        android:src="@drawable/ic_add"
+                        android:background="@drawable/bg_button"
+                        android:contentDescription="Добавить станцию" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/coverImage"
+                    android:layout_width="160dp"
+                    android:layout_height="160dp"
+                    android:layout_gravity="center"
+                    android:layout_marginTop="16dp"
+                    android:scaleType="centerCrop" />
+
+                <TextView
+                    android:id="@+id/nowPlayingText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/timerText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp" />
             </LinearLayout>
+        </ScrollView>
 
-            <ImageView
-                android:id="@+id/coverImage"
-                android:layout_width="160dp"
-                android:layout_height="160dp"
-                android:layout_gravity="center"
-                android:layout_marginTop="16dp"
-                android:scaleType="centerCrop" />
-
-            <TextView
-                android:id="@+id/nowPlayingText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center"
-                android:textColor="#FFFFFF"
-                android:textSize="16sp" />
-
-            <TextView
-                android:id="@+id/timerText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center"
-                android:textColor="#FFFFFF"
-                android:textSize="16sp" />
+        <!-- Нижняя часть: блок таймера, прижат к низу экрана -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="#99000000">
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="24dp"
                 android:text="Таймер сна"
                 android:textColor="#FFFFFF"
                 android:textStyle="bold" />
@@ -129,5 +145,5 @@
                 android:layout_height="wrap_content"
                 android:text="Отменить таймер" />
         </LinearLayout>
-    </ScrollView>
+    </LinearLayout>
 </FrameLayout>

@@ -1,21 +1,35 @@
 package com.example.radioplayer
 
 import android.app.AlertDialog
+import android.content.ComponentName
 import android.content.Intent
-import android.widget.ImageButton
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Bundle
+import android.view.View
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
-import android.widget.AdapterView
-import android.view.View
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
 
 class MainActivity : AppCompatActivity() {
 
@@ -26,8 +40,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var coverImage: ImageView
     private lateinit var btnPlay: ImageButton
 
+    private var controller: MediaController? = null
+    private var controllerFuture: ListenableFuture<MediaController>? = null
     private var firstSelection = true
-
     private var suppressAutoPlay = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,15 +56,14 @@ class MainActivity : AppCompatActivity() {
 
         stations = StationStore.load(this)
         refreshStations()
+
         spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (suppressAutoPlay) return
-                if (firstSelection) {
-                    firstSelection = false
-                    return
-                }
-                if (RadioService.isPlaying && position != RadioService.currentStationIndex) {
-                    playSelected()
+                if (firstSelection) { firstSelection = false; return }
+                val ctrl = controller ?: return
+                if (ctrl.isPlaying && position != RadioService.currentStationIndex) {
+                    playStationAt(position)
                 }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -57,8 +71,18 @@ class MainActivity : AppCompatActivity() {
 
         btnPlay = findViewById(R.id.btnPlay)
         btnPlay.setOnClickListener {
-            if (RadioService.isPlaying) sendAction(RadioService.ACTION_STOP)
-            else playSelected()
+            val ctrl = controller
+            if (ctrl == null) {
+                Toast.makeText(this, "Подключение...", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (ctrl.isPlaying) {
+                ctrl.pause()
+            } else if (ctrl.currentMediaItem != null) {
+                ctrl.play()
+            } else {
+                playStationAt(spinner.selectedItemPosition)
+            }
         }
 
         findViewById<ImageButton>(R.id.btnAddStation).setOnClickListener { showAddDialog() }
@@ -68,39 +92,52 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnTimer45).setOnClickListener { setTimer(45) }
         findViewById<Button>(R.id.btnTimer60).setOnClickListener { setTimer(60) }
         findViewById<Button>(R.id.btnCancelTimer).setOnClickListener {
-            sendAction(RadioService.ACTION_CANCEL_TIMER)
+            sendTimerAction(RadioService.ACTION_CANCEL_TIMER, 0)
             Toast.makeText(this, "Таймер отменён", Toast.LENGTH_SHORT).show()
             timerText.text = ""
         }
     }
 
-    override fun onResume() {
-        super.onResume()
+    override fun onStart() {
+        super.onStart()
+        val sessionToken = SessionToken(this, ComponentName(this, RadioService::class.java))
+        val future = MediaController.Builder(this, sessionToken).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            try {
+                val ctrl = future.get()
+                controller = ctrl
+                ctrl.addListener(playerListener)
+                updatePlayButton(ctrl.isPlaying)
+                updateNowPlaying(ctrl.mediaMetadata)
+            } catch (e: Exception) {
+                // ignore
+            }
+        }, MoreExecutors.directExecutor())
 
-        RadioService.onPlayStateChanged = { playing ->
-            updatePlayButton(playing)
-        }
-
-        updatePlayButton(RadioService.isPlaying)
-
-        RadioService.onTrackChanged = { title, artwork ->
-            nowPlayingText.text = if (title.isEmpty()) "" else "Сейчас играет: $title"
-            if (artwork != null) coverImage.setImageBitmap(artwork)
-        }
         RadioService.onTimerTick = { millis ->
             timerText.text = if (millis > 0) "Таймер: ${formatTime(millis)}" else ""
         }
-        // восстановить текущее состояние
-        if (RadioService.lastTitle.isNotEmpty()) {
-            nowPlayingText.text = "Сейчас играет: ${RadioService.lastTitle}"
-        }
-        if (RadioService.lastArtwork != null) {
-            coverImage.setImageBitmap(RadioService.lastArtwork)
-        }
         timerText.text = if (RadioService.currentRemainingMillis > 0) {
             "Таймер: ${formatTime(RadioService.currentRemainingMillis)}"
-        } else {
-            ""
+        } else ""
+    }
+
+    override fun onStop() {
+        super.onStop()
+        RadioService.onTimerTick = null
+        controller?.removeListener(playerListener)
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controller = null
+        controllerFuture = null
+    }
+
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            updatePlayButton(isPlaying)
+        }
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+            updateNowPlaying(mediaMetadata)
         }
     }
 
@@ -114,11 +151,46 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onPause() {
-        super.onPause()
-        RadioService.onPlayStateChanged = null
-        RadioService.onTrackChanged = null
-        RadioService.onTimerTick = null
+    private fun updateNowPlaying(meta: MediaMetadata) {
+        val artist = meta.artist?.toString() ?: ""
+        val subtitle = meta.subtitle?.toString() ?: ""
+        val display = when {
+            artist.isNotEmpty() && subtitle.isNotEmpty() -> "$artist — $subtitle"
+            subtitle.isNotEmpty() -> subtitle
+            artist.isNotEmpty() -> artist
+            else -> ""
+        }
+        nowPlayingText.text = if (display.isEmpty()) "" else "Сейчас играет: $display"
+        meta.artworkUri?.let { loadArtworkBitmap(it) }
+    }
+
+    private fun loadArtworkBitmap(uri: Uri) {
+        val uriStr = uri.toString()
+        if (uriStr.startsWith("file://")) {
+            val file = File(uri.path!!)
+            if (file.exists()) {
+                val bmp = BitmapFactory.decodeFile(file.absolutePath)
+                if (bmp != null) coverImage.setImageBitmap(bmp)
+            }
+            return
+        }
+        Thread {
+            try {
+                val conn = if (uriStr.startsWith("https://")) {
+                    (URL(uriStr).openConnection() as HttpsURLConnection).apply {
+                        setSSLSocketFactory(SslUtil.createSocketFactory(applicationContext))
+                    }
+                } else {
+                    URL(uriStr).openConnection() as HttpURLConnection
+                }
+                conn.connectTimeout = 5000
+                conn.readTimeout = 5000
+                val bmp = BitmapFactory.decodeStream(conn.inputStream)
+                if (bmp != null) runOnUiThread { coverImage.setImageBitmap(bmp) }
+            } catch (e: Exception) {
+                // ignore
+            }
+        }.start()
     }
 
     private fun refreshStations() {
@@ -130,39 +202,55 @@ class MainActivity : AppCompatActivity() {
         )
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         spinner.adapter = adapter
-        suppressAutoPlay = false
-    }
-
-    private fun playSelected() {
-        playStationAt(spinner.selectedItemPosition)
+        spinner.post { suppressAutoPlay = false }
     }
 
     private fun playStationAt(position: Int) {
         if (position < 0 || position >= stations.size) return
+        val ctrl = controller ?: return
         val station = stations[position]
-        val intent = Intent(this, RadioService::class.java).apply {
-            action = RadioService.ACTION_PLAY
-            putExtra(RadioService.EXTRA_STATION_NAME, station.name)
-            putExtra(RadioService.EXTRA_STATION_URL, station.url)
-            putExtra(RadioService.EXTRA_STATION_LOGO, station.logoResId)
-            putExtra(RadioService.EXTRA_STATION_META_URL, station.metaUrl)
-            putExtra(RadioService.EXTRA_STATION_INDEX, position)
-        }
-        ContextCompat.startForegroundService(this, intent)
+        RadioService.currentStationIndex = position
+
+        val logoFile = saveLogoToCache(station.logoResId)
+        val initialMetadata = MediaMetadata.Builder()
+            .setTitle(station.name)
+            .setArtworkUri(Uri.fromFile(logoFile))
+            .setExtras(Bundle().apply {
+                putString(RadioService.EXTRA_META_URL, station.metaUrl)
+            })
+            .build()
+
+        val item = MediaItem.Builder()
+            .setUri(station.url)
+            .setMediaMetadata(initialMetadata)
+            .build()
+
+        ctrl.setMediaItem(item)
+        ctrl.prepare()
+        ctrl.play()
         coverImage.setImageResource(station.logoResId)
         nowPlayingText.text = ""
     }
 
-    private fun sendAction(action: String) {
-        startService(Intent(this, RadioService::class.java).setAction(action))
+    private fun saveLogoToCache(resId: Int): File {
+        val file = File(cacheDir, "logo_$resId.png")
+        if (!file.exists()) {
+            val bmp = BitmapFactory.decodeResource(resources, resId)
+            file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        return file
+    }
+
+    private fun sendTimerAction(action: String, minutes: Int) {
+        val intent = Intent(this, RadioService::class.java).apply {
+            this.action = action
+            if (minutes > 0) putExtra(RadioService.EXTRA_TIMER_MINUTES, minutes)
+        }
+        startService(intent)
     }
 
     private fun setTimer(minutes: Int) {
-        val intent = Intent(this, RadioService::class.java).apply {
-            action = RadioService.ACTION_SET_TIMER
-            putExtra(RadioService.EXTRA_TIMER_MINUTES, minutes)
-        }
-        startService(intent)
+        sendTimerAction(RadioService.ACTION_SET_TIMER, minutes)
         Toast.makeText(this, "Таймер на $minutes минут", Toast.LENGTH_SHORT).show()
         timerText.text = "Таймер: ${formatTime(minutes * 60_000L)}"
     }
@@ -196,6 +284,7 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Отмена", null)
             .show()
     }
+
     private fun formatTime(millis: Long): String {
         val totalSeconds = millis / 1000
         val minutes = totalSeconds / 60
