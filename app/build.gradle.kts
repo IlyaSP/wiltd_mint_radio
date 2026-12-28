@@ -20,10 +20,9 @@ android {
 
     buildTypes {
         release {
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
-            }
+            // Ничего не добавляем — release будет без R8-оптимизации.
+            // Если нужно явно отключить minify:
+            isMinifyEnabled = false
         }
     }
     compileOptions {
